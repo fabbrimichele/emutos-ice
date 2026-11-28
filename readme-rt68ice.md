@@ -13,8 +13,9 @@ Record application test results in the
 
 ## Relocated device map
 
-This driver requires the DS3231/I²C FPGA interface from rt68ice commit
-`ecbabb5` on `ds3231-integration` ([PR #51](https://github.com/fabbrimichele/rt68ice/pull/51)).
+This driver requires the DS3231/I²C FPGA interface merged into rt68ice `main`
+in [PR #51](https://github.com/fabbrimichele/rt68ice/pull/51). The EmuTOS driver
+is merged into `master` in [PR #20](https://github.com/fabbrimichele/emutos-ice/pull/20).
 The framebuffer and devices are mapped above 32 MiB. The I²C controller
 replaces the DS1302 register interface at the same base address; this image
 is incompatible with the old DS1302 FPGA bitstream.
@@ -366,7 +367,7 @@ if the calculated value differs from the header.
   reset the FPGA before retrying because the controller has no software
   abort command. Temperature diagnostics remain available in the standalone
   RT68ICE utilities; alarms and the AT24C32 EEPROM are not used by EmuTOS.
-  See the [module and standalone test documentation](https://github.com/fabbrimichele/rt68ice/blob/ds3231-integration/doc/ds3231.md).
+  See the [module and standalone test documentation](https://github.com/fabbrimichele/rt68ice/blob/main/doc/ds3231.md).
   The standalone utilities passed board tests, including battery retention.
   On 2026-11-28, EmuTOS displayed the RTC date/time at boot and the user
   confirmed the subsequent clock-setting, reset and power-cycle checks worked.

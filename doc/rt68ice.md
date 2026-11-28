@@ -11,7 +11,7 @@ rt68ice is an FPGA single board computer based on 68000
   Staged release, multi-keyboard chords and explicit boot-option/configuration
   checks are optional additional validation, not remaining implementation work.
 
-- DS3231 BIOS clock driver implemented on `ds3231-rtc-driver`, replacing
+- DS3231 BIOS clock driver implemented and merged into `master`, replacing
   DS1302 accesses with the matching RT68ICE I²C interface. It converts BCD
   dates, checks OSF, and enables battery timekeeping when setting the date.
   `make rt68ice` succeeds. A temporary TG68K simulation of the compiled
@@ -24,6 +24,8 @@ rt68ice is an FPGA single board computer based on 68000
 
 # TODO
 
+- Next planned feature: MIDI IN/OUT, starting with the electrical interfaces
+  and standalone loopback/traffic tests, then EmuTOS MIDI BIOS support.
 - An EmuTOS temperature API, RTC alarms and the module's EEPROM remain
   deferred. Standalone temperature diagnostics are available in RT68ICE.
   See the [RT68ICE roadmap](https://github.com/fabbrimichele/rt68ice/blob/main/doc/TODOs.md)
