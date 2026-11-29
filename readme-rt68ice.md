@@ -33,6 +33,7 @@ is incompatible with the old DS1302 FPGA bitstream.
 | SD SPI controller | `$02120000` |
 | YM2149 PSG | `$02124000` |
 | I²C controller (DS3231 at slave address `$68`) | `$02128000` |
+| MIDI UART (T16450) | `$021C4000` |
 
 `include/rt68ice_mmap.h` supplies the shared bases for C drivers, assembly
 interrupt handlers and the framebuffer configuration. The I²C controller uses
@@ -93,6 +94,47 @@ still used the retired `$00F28000` address. The RTC base now comes from the
 shared memory map as well. The rebuilt RTC object was checked for all eight
 relocated register operands and absence of the legacy base. The corrected
 image subsequently booted successfully on the relocated-device bitstream.
+
+## MIDI OUT
+
+The `midi-out` branch adds polling MIDI output using the independent T16450
+UART at `$021C4000`. It initializes 31,250 baud, 8N1 from the 25 MHz system
+clock (divisor 50), with interrupts disabled. It does not change the console
+UART's configuration. A matching FPGA bitstream from RT68ICE's `midi-out`
+branch / [PR #52](https://github.com/fabbrimichele/rt68ice/pull/52) is required;
+older FPGA builds do not map this UART and cannot run this image safely.
+
+- BIOS `Bconout(3, byte)` sends a MIDI byte.
+- BIOS `Bcostat(4)` returns -1 when the MIDI transmitter can accept a byte,
+  otherwise 0. TOS swaps the MIDI and keyboard output-status vectors.
+  `Bconstat(3)` is input status, not output status.
+- XBIOS `Midiws(count_minus_one, buffer)` uses the same output driver.
+- MIDI IN is not implemented; the input queue remains empty. Direct access
+  to Atari MIDI ACIA registers is not emulated. Output calls are blocking,
+  matching the existing EmuTOS MIDI output convention.
+
+Build with `make rt68ice`, then upload the rebuilt image using the commands
+below. Use the C test in the companion `emutos-apps` repository:
+
+```sh
+make -C ../emutos-apps/rt68ice/miditest
+```
+
+Copy `MIDITEST.TOS` to the SD card or transfer it with the app's ZMODEM
+`send-setting-port` target while a receiver is running on EmuTOS. Run the
+program and select `1` for an MT-32 tone, `3` for an MT-32 scale, or `5` to
+test `Midiws()`. GM tone/scale, percussion and panic are also available.
+Select the synth mode on the MT32-pi itself; the test sends no SysEx resets.
+
+Validation: `make rt68ice` and the 68000 C application build pass. Temporary
+host checks of the actual MIDI BIOS module verified initialization dispatch,
+ready/busy status, byte truncation and `Midiws()` count handling. Application
+checks matched all 514 bytes from the full menu, explicit Note Off on Esc,
+and the unavailable-output timeout. Compiled 68000 disassembly confirms
+byte accesses to the MIDI UART and divisor 50. These checks do not replace
+hardware testing. On 2026-11-29, the user confirmed the EmuTOS driver and
+C application work on hardware, including BIOS output and XBIOS `Midiws()`.
+The preceding monitor assembly test also produced audible MT32-pi output.
 
 ## Building and loading EmuTOS
 

@@ -29,6 +29,11 @@ BOOL rt68ice_rs232_can_write(void);
 void rt68ice_rs232_write_byte(UBYTE);
 void kprintf_outc_rt68ice_rs232(int);
 
+// MIDI output (polling, independent of the console UART)
+void rt68ice_midi_init(void);
+BOOL rt68ice_midi_can_write(void);
+void rt68ice_midi_write_byte(UBYTE b);
+
 // Timer
 void rt68ice_init_system_timer(void);
 void rt68ice_timer_int(void);
