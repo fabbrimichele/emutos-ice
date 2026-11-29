@@ -76,6 +76,22 @@ respective commits above. Tags have not been created. Keep the compatibility
 list up to date independently; it can gain results without changing the
 tested firmware configuration.
 
+### C02
+
+- Date recorded: 2026-11-29.
+- Machine/board: RT68ICE on iCESugar Pro, TG68K in 68000 mode,
+  25 MHz system clock.
+- Memory: expanded 32 MiB SDRAM window; EmuTOS loaded at `$01F80000`,
+  with 31.5 MiB configured as ST-RAM.
+- Relevant FPGA feature: independent T16450 MIDI UART at `$021C4000`,
+  TX on K4, 31,250 baud, 8N1; SN7407N MIDI OUT prototype.
+- EmuTOS: RT68ICE MIDI OUT BIOS/XBIOS driver. The user previously confirmed
+  the companion C MIDI test works, including BIOS output and `Midiws()`.
+- MIDI receiver: MT32-pi. Synth mode, sound bank, playback file and exact
+  programmed FPGA/EmuTOS binary revisions were not recorded for this session.
+- Screen mode is recorded per application below. Other software and
+  peripheral configuration details were not recorded.
+
 ## Compatibility list
 
 Use one row per program version and configuration. List resolution and colour
@@ -94,6 +110,7 @@ details in the notes as needed.
 | GEM Calculator — Axel T. Schreiner (`CALC.PRG`) | Not stated; local `CALC_2` copy | C01 | 640x480 / 1; 640x400 / 1; 640x480 / 2; 320x240 / 8 | None reported after XControl reset | 2026-11-07 | Works | User reports working in all listed modes; green desktop visible at 640x480 / 2. Black title bar at 320x240 / 8 resolved after disabling XControl colour-module loading and rebooting (see resolved issue below). Specific calculations, input methods and exit behaviour not recorded. |
 | Everest | 3.6Eß (23.1.1999) | C01 | 640x480 / 1; 640x480 / 2; 640x240 / 4 | None reported | 2026-11-07 | Works | Created, saved and reopened a file; search, keyboard Help key, block selection and copy tested successfully. Startup reports minimum resolution 640x200. |
 | Krabat Chess | 1-0b | C01 | 640x480 / 1; 640x400 / 1; 640x200 / 2 | 640x480 / 2; 640x240 / 2; 320x200 (bpp not recorded) | 2026-11-08 | Works | Runs incorrectly at 640x480 / 2 and 640x240 / 2; exact symptoms unrecorded. Rejects 320x200 and asks for at least medium resolution; that restriction alone is not a platform failure. Specific gameplay, input and save/load checks not recorded. |
+| SMF-PLAYer | Not stated | C02 | 640x480 / 1 (2 colours); 640x480 / 2 (4 colours) | None reported | 2026-11-29 | Works | User confirmed MIDI playback works in both listed modes with the MIDI OUT setup. Playback controls, other files, other screen modes and exit behaviour were not separately recorded. |
 | ... | ... | C01 | ... | ... | YYYY-MM-DD | Not tested | ... |
 
 ## Session notes
