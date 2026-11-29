@@ -46,6 +46,15 @@ static void process_usb_modifier(UBYTE, UBYTE, UBYTE, UBYTE);
 #define UART_IER_INT_RHR        0x01 // Enable interrupt on receive holding register
 #define UART_LSR_THE            0x20 // Transmission Holding Empty
 
+/* MIDI UART: upper-byte registers at even offsets. */
+#define MIDI_THR *(volatile UBYTE*)(RT68ICE_MIDI_BASE)
+#define MIDI_DLL MIDI_THR
+#define MIDI_IER *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x02)
+#define MIDI_DLM MIDI_IER
+#define MIDI_LCR *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x06)
+#define MIDI_MCR *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x08)
+#define MIDI_LSR *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x0a)
+
 /* Programmable timer (68000 autovector interrupt level 5) */
 #define TIMER_CONTROL       *(volatile UWORD*)(RT68ICE_TIMER_BASE) // bit 0 enable, bit 1 auto-reload, bit 2 IRQ enable, bit 3 reload command
 #define TIMER_STATUS        *(volatile UWORD*)(RT68ICE_TIMER_STATUS_ADDR) // bit 0 IRQ pending (read to clear), bit 1 running
@@ -392,6 +401,32 @@ void rt68ice_setrez(WORD rez, WORD videlmode)
     }
 
     rt68ice_set_screen_mode(mode->hardware_mode);
+}
+
+/******************************************************************************/
+/* MIDI OUT                                                                   */
+/******************************************************************************/
+void rt68ice_midi_init(void)
+{
+    MIDI_LCR = 0x03;         /* 8N1, divisor latch disabled */
+    MIDI_IER = 0;            /* polling only; MIDI IRQ is not connected */
+    MIDI_MCR = 0;
+    MIDI_LCR = 0x83;         /* enable divisor latch */
+    MIDI_DLM = 0;
+    MIDI_DLL = 50;           /* 25 MHz / (16 * 50) = 31,250 baud */
+    MIDI_LCR = 0x03;
+}
+
+BOOL rt68ice_midi_can_write(void)
+{
+    return MIDI_LSR & UART_LSR_THE;
+}
+
+void rt68ice_midi_write_byte(UBYTE b)
+{
+    while (!rt68ice_midi_can_write())
+        ;
+    MIDI_THR = b;
 }
 
 /******************************************************************************/

@@ -24,8 +24,13 @@ rt68ice is an FPGA single board computer based on 68000
 
 # TODO
 
-- Next planned feature: MIDI IN/OUT, starting with the electrical interfaces
-  and standalone loopback/traffic tests, then EmuTOS MIDI BIOS support.
+- MIDI OUT BIOS/XBIOS driver and companion C test are implemented on the
+  `midi-out` branches of `emutos-ice` and `emutos-apps`. Builds and temporary
+  host checks pass. On 2026-11-29, the user confirmed the EmuTOS MIDI output
+  tests work on hardware, including BIOS output and XBIOS `Midiws()`. The
+  RT68ICE monitor test also confirmed audible MT32-pi output that day. See
+  [MIDI OUT](../readme-rt68ice.md#midi-out) for requirements and test steps.
+  MIDI IN electrical integration and receive support remain follow-up work.
 - An EmuTOS temperature API, RTC alarms and the module's EEPROM remain
   deferred. Standalone temperature diagnostics are available in RT68ICE.
   See the [RT68ICE roadmap](https://github.com/fabbrimichele/rt68ice/blob/main/doc/TODOs.md)

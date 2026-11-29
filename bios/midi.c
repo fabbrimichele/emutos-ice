@@ -16,6 +16,7 @@
 #include "iorec.h"
 #include "asm.h"
 #include "midi.h"
+#include "rt68ice.h"
 
 
 /*==== MIDI bios functions =========================================*/
@@ -62,10 +63,12 @@ LONG bconin3(void)
 }
 
 
-/* can we send a byte to the MIDI ACIA ? */
+/* can we send a byte to the MIDI port ? */
 LONG bcostat3(void)
 {
-#if CONF_WITH_MIDI_ACIA
+#ifdef MACHINE_RT68ICE
+    return rt68ice_midi_can_write() ? -1L : 0L;
+#elif CONF_WITH_MIDI_ACIA
     if (midi_acia.ctrl & ACIA_TDRE)
     {
         return -1;  /* OK */
@@ -80,9 +83,13 @@ LONG bcostat3(void)
 #endif
 }
 
-/* send a byte to the MIDI ACIA */
+/* send a byte to the MIDI port */
 LONG bconout3(WORD dev, WORD c)
 {
+#ifdef MACHINE_RT68ICE
+    rt68ice_midi_write_byte((UBYTE)c);
+    return 1L;
+#else
     while(!bcostat3())
         ;
 
@@ -91,6 +98,7 @@ LONG bconout3(WORD dev, WORD c)
     return 1L;
 #else
     return 0L;
+#endif
 #endif
 }
 
@@ -116,7 +124,9 @@ void midiws(WORD cnt, const UBYTE *ptr)
  */
 void midi_init(void)
 {
-#if CONF_WITH_MIDI_ACIA
+#ifdef MACHINE_RT68ICE
+    rt68ice_midi_init();
+#elif CONF_WITH_MIDI_ACIA
     /* initialize midi ACIA */
     midi_acia.ctrl = ACIA_RESET;    /* master reset */
 
