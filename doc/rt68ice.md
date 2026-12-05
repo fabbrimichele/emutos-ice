@@ -47,3 +47,17 @@ with pass 7 continuing. One CoreMark run validated at 15.180265 iterations/sec,
 consistent with the previous performance baseline. Further peripheral,
 file-I/O, flash-boot and reset checks remain useful. The keyboard-reset fix and
 restored welcome defaults are now implemented in `master` as recorded above.
+
+
+## FPGA cache validity update (2026-12-06)
+
+The RAM-backed cache-validity optimization is merged into RT68ICE `main`.
+It requires an updated FPGA bitstream but no EmuTOS driver or image change.
+Reported hardware checks passed all five SDRAM diagnostics, retained the
+3,329-cycle copy benchmark, and completed four YAARTTT passes without errors
+(pass five continued in the supplied log). The same 68000 CoreMark binary
+validated at 15.163002 iterations/sec, consistent with the previous 15.180265
+single-run baseline (about 0.11% lower; three additional timer ticks).
+See the [cache section](../readme-rt68ice.md#sdram-cache) for details and the
+RT68ICE validation report. Additional reset/flash-boot and file-I/O checks
+have not been newly reported for this cache version.

@@ -418,10 +418,20 @@ if the calculated value differs from the header.
 ## SDRAM cache
 
 The current FPGA has an 8 KiB unified cache with four-word burst fills,
-write-hit updates and a single-entry posted-write buffer. The latest supplied
-CoreMark mean is 15.170670 iterations/s, 116.32% above uncached. These results
-predate device relocation and are not hardware validation of the new image.
-See the [complete performance progression](https://github.com/fabbrimichele/rt68ice/blob/main/doc/validation.md#cache-performance-progression).
+write-hit updates and a single-entry posted-write buffer. Cache validity now
+resides in the FPGA cache RAM, with a roughly 41 us reset-invalidation sweep.
+This FPGA-only change requires no EmuTOS source change, rebuild or flash-image
+update. The cache profiler is optional and disabled by default in FPGA builds.
+
+On 2026-12-06, the supplied tests showed all five standalone SDRAM checks
+passing, an unchanged 3,329-cycle copy benchmark, and four complete YAARTTT
+passes with zero errors over `$00026AE8` to `$01F80000` (pass five continued).
+One CoreMark run validated at **15.163002 iterations/s**, versus the prior
+32 MiB result of 15.180265: three additional timer ticks (15 ms), about 0.11%
+lower throughput. These single runs are consistent with preserved performance.
+The earlier posted-write mean was 15.170670 iterations/s across three runs.
+See the [RAM-backed cache validation](https://github.com/fabbrimichele/rt68ice/blob/main/doc/validation.md#ram-backed-cache-validity-hardware-validation-2026-12-06)
+and [complete performance progression](https://github.com/fabbrimichele/rt68ice/blob/main/doc/validation.md#cache-performance-progression).
 
 ### Historical registered 2 KiB cache results (2026-11-14)
 
@@ -453,7 +463,7 @@ User-supplied on-board results on 2026-11-14:
 
 Copy speed is the uncached cycle count divided by the measured cycle count.
 CoreMark score is measured iterations/s divided by uncached iterations/s.
-Higher ratios indicate better performance in both columns. The current cache's CoreMark ratio is
+Higher ratios indicate better performance in both columns. This historical registered cache's CoreMark ratio is
 **1.57x**; **1.83x** describes the historical cache before registration.
 
 The registered cache improves copy workload speed by **1.62x** and CoreMark
