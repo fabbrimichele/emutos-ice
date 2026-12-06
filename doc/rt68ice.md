@@ -1,5 +1,6 @@
 # EmuTOS porting to rt68ice
-rt68ice is an FPGA single board computer based on 68000
+rt68ice is an FPGA single board computer using the TG68K CPU core, with
+68000 and 68020 configurations.
 
 # Completed
 
@@ -22,15 +23,24 @@ rt68ice is an FPGA single board computer based on 68000
   worked after being asked to test clock setting, reset and power-cycle
   retention. Standalone RTC tests also confirmed battery retention.
 
+- MIDI OUT BIOS/XBIOS driver and companion C test are implemented and merged
+  into the default branches of `emutos-ice` and `emutos-apps`. On 2026-11-29,
+  the user confirmed BIOS output and XBIOS `Midiws()` work on hardware.
+  SMF-PLAYer playback also works at 640x480 in two and four colours. See
+  [MIDI OUT](../readme-rt68ice.md#midi-out) for requirements and test steps.
+
+- The existing EmuTOS 20261129 image boots on the FPGA's 68020 configuration,
+  detects M68020 and reports 32256 KiB ST-RAM. No EmuTOS source or image change
+  was required. Hardware validation on 2026-12-06 included six complete clean
+  YAARTTT passes, SD file reads and a text-file write, MIDI playback and reset.
+  See [68020 compatibility](../readme-rt68ice.md#68020-compatibility).
+
 # TODO
 
-- MIDI OUT BIOS/XBIOS driver and companion C test are implemented on the
-  `midi-out` branches of `emutos-ice` and `emutos-apps`. Builds and temporary
-  host checks pass. On 2026-11-29, the user confirmed the EmuTOS MIDI output
-  tests work on hardware, including BIOS output and XBIOS `Midiws()`. The
-  RT68ICE monitor test also confirmed audible MT32-pi output that day. See
-  [MIDI OUT](../readme-rt68ice.md#midi-out) for requirements and test steps.
-  MIDI IN electrical integration and receive support remain follow-up work.
+- MIDI IN electrical integration and receive support.
+- Broader 68020 application compatibility checks and repeated benchmarks.
+  The initial boot, memory, SD, MIDI and reset checks above are complete;
+  they do not establish exhaustive 68020 instruction compatibility.
 - An EmuTOS temperature API, RTC alarms and the module's EEPROM remain
   deferred. Standalone temperature diagnostics are available in RT68ICE.
   See the [RT68ICE roadmap](https://github.com/fabbrimichele/rt68ice/blob/main/doc/TODOs.md)
@@ -60,4 +70,6 @@ validated at 15.163002 iterations/sec, consistent with the previous 15.180265
 single-run baseline (about 0.11% lower; three additional timer ticks).
 See the [cache section](../readme-rt68ice.md#sdram-cache) for details and the
 RT68ICE validation report. Additional reset/flash-boot and file-I/O checks
-have not been newly reported for this cache version.
+were not reported in that initial 68000 cache test. Subsequent 68020 checks
+confirmed basic file I/O and reset as recorded above; flash boot remains
+a separate follow-up.
