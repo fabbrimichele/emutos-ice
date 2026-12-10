@@ -38,13 +38,22 @@ static void process_usb_modifier(UBYTE, UBYTE, UBYTE, UBYTE);
 #define UART_RBR *(volatile UBYTE*)(RT68ICE_UART_BASE) // Receive Buffer Register(RBR) / Transmitter Holding Register(THR) / Divisor Latch (LSB)
 #define UART_IER *(volatile UBYTE*)((RT68ICE_UART_BASE + 0x02)) // Interrupt enable register / Divisor Latch (MSB)
 #define UART_IIR *(volatile UBYTE*)((RT68ICE_UART_BASE + 0x04)) // Interrupt Identification Register
+#define UART_FCR UART_IIR /* Write alias: FIFO Control Register */
 #define UART_LCR *(volatile UBYTE*)((RT68ICE_UART_BASE + 0x06)) // Line control register
 #define UART_MCR *(volatile UBYTE*)((RT68ICE_UART_BASE + 0x08)) // MODEM control register
 #define UART_LSR *(volatile UBYTE*)((RT68ICE_UART_BASE + 0x0a)) // Line status register
 #define UART_MSR *(volatile UBYTE*)((RT68ICE_UART_BASE + 0x0c)) // MODEM status register
 
 #define UART_IER_INT_RHR        0x01 // Enable interrupt on receive holding register
-#define UART_LSR_THE            0x20 // Transmission Holding Empty
+#define UART_LSR_DR             0x01 /* Receive data available */
+#define UART_LSR_THE            0x20 /* TX FIFO empty */
+#define UART_LSR_TEMT           0x40 /* TX FIFO and shift register empty */
+#define UART_LCR_DLAB           0x80
+#define UART_FCR_INIT           0x67 /* Enable/reset 64-byte FIFOs, RX trigger 16 */
+#define UART_FIFO_SIZE          64
+#define UART_IIR_ID_MASK        0x0f
+#define UART_IIR_RX_DATA        0x04
+#define UART_IIR_RX_TIMEOUT     0x0c
 
 /* MIDI UART: upper-byte registers at even offsets. */
 #define MIDI_THR *(volatile UBYTE*)(RT68ICE_MIDI_BASE)
@@ -432,42 +441,97 @@ void rt68ice_midi_write_byte(UBYTE b)
 /******************************************************************************/
 /* RS232                                                                      */
 /******************************************************************************/
-void rt68ice_rs232_init(void) 
-{
-    // Main settings inhereted from boot loader
+/* Before serial initialization, early debug output uses one-byte polling.
+ * Afterwards, these credits let successive Bconout calls fill the TX FIFO.
+ * All accesses to the credit count are made with interrupts masked.
+ */
+static BOOL rs232_fifo_enabled;
+static UBYTE rs232_tx_slots;
 
-    VEC_LEVEL3 = rt68ice_rs232_int; // Set interrupt handler
-    UART_IER = UART_IER_INT_RHR;    // Enable interrupt on receive holding register
+void rt68ice_rs232_init(void)
+{
+    UBYTE lcr;
+    WORD old_sr = set_sr(0x2700);
+
+    /* Inherit the monitor's baud/framing (156250 on the current fast monitor).
+     * Drain early output before resetting the FIFOs. Bit 5 of FCR can only
+     * be written with DLAB set; no divisor latch is changed here.
+     */
+    UART_IER = 0;
+    while (!(UART_LSR & UART_LSR_TEMT))
+        ;
+    lcr = UART_LCR;
+    UART_LCR = lcr | UART_LCR_DLAB;
+    UART_FCR = UART_FCR_INIT;
+    UART_LCR = lcr & ~UART_LCR_DLAB;
+    rs232_fifo_enabled = TRUE;
+    rs232_tx_slots = UART_FIFO_SIZE;
+
+    VEC_LEVEL3 = rt68ice_rs232_int;
+    UART_IER = UART_IER_INT_RHR;
+    set_sr(old_sr);
 }
 
-void rt68ice_rs232_int_c(void) 
+void rt68ice_rs232_int_c(void)
 {
-    if (UART_IIR != 4) // Check received rata ready and clean interrupt
-        return;        // If not Received Data Ready, return
+    UBYTE id = UART_IIR & UART_IIR_ID_MASK;
 
-    // Read and push serial input byte
-    UBYTE c = UART_RBR;
+    /* FIFO status occupies the upper IIR bits. Short bursts below the
+     * trigger level arrive via the receive-timeout interrupt instead.
+     */
+    if ((id != UART_IIR_RX_DATA) && (id != UART_IIR_RX_TIMEOUT))
+        return;
 
-    #if CONF_SERIAL_CONSOLE && !CONF_SERIAL_CONSOLE_POLLING_MODE
+    while (UART_LSR & UART_LSR_DR)
+    {
+        UBYTE c = UART_RBR;
+
+#if CONF_SERIAL_CONSOLE && !CONF_SERIAL_CONSOLE_POLLING_MODE
         /* Serial-console input must enter the IKBD queue used by Bconin(2). */
         push_ascii_ikbdiorec(c);
-    #else
+#else
         push_serial_iorec(c);
-    #endif
+#endif
+    }
+}
+
+/* Called with interrupts masked. THRE means empty, not merely non-full.
+ * Starting from empty, at most 64 writes are safe before waiting again;
+ * bytes transmitted meanwhile can only increase the real free space.
+ */
+static BOOL rt68ice_rs232_tx_ready(void)
+{
+    if (UART_LSR & UART_LSR_THE)
+        rs232_tx_slots = rs232_fifo_enabled ? UART_FIFO_SIZE : 1;
+    return rs232_tx_slots != 0;
 }
 
 BOOL rt68ice_rs232_can_write(void)
 {
-    // Check if space is available in the FIFO
-    return UART_LSR & UART_LSR_THE; // Transmission Holding Empty
+    BOOL ready;
+    WORD old_sr = set_sr(0x2700);
+
+    ready = rt68ice_rs232_tx_ready();
+    set_sr(old_sr);
+    return ready;
 }
 
 void rt68ice_rs232_write_byte(UBYTE b)
 {
-    while (!rt68ice_rs232_can_write()); // Wait
-    
-    // Send the byte
-    UART_RBR = b;
+    for (;;)
+    {
+        WORD old_sr = set_sr(0x2700);
+
+        if (rt68ice_rs232_tx_ready())
+        {
+            rs232_tx_slots--;
+            UART_RBR = b;
+            set_sr(old_sr);
+            return;
+        }
+        /* Do not keep USB/timer interrupts masked while waiting for TX. */
+        set_sr(old_sr);
+    }
 }
 
 void kprintf_outc_rt68ice_rs232(int c)
