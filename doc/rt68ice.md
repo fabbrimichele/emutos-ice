@@ -22,15 +22,27 @@ rt68ice is an FPGA single board computer based on 68000
   worked after being asked to test clock setting, reset and power-cycle
   retention. Standalone RTC tests also confirmed battery retention.
 
+- MIDI OUT BIOS/XBIOS driver and companion C test are implemented and merged
+  into the default branches of `emutos-ice` and `emutos-apps`. On 2026-11-29,
+  the user confirmed BIOS output and XBIOS `Midiws()` on hardware. SMF-PLAYer
+  playback also works at 640x480 in two and four colours. See
+  [MIDI OUT](../readme-rt68ice.md#midi-out).
+
+- Console UART16750 FIFO support is implemented on `console-uart-fifo`:
+  64-byte queues, receive-data/timeout draining and buffered transmit calls,
+  preserving the monitor's baud rate. Local checks pass. On 2026-12-10, console
+  operation and two 256 KiB XYZ transfers completed with matching SHA-256 at
+  156,250 baud; four monitor uploads also passed. Broader stress, overflow/error
+  injection, mixed-peripheral and warm-reset/flash-boot checks remain follow-ups.
+  Reload the updated FPGA bitstream and console-off EmuTOS after power-off:
+  booting older flashed versions caused a later startup failure. See
+  [console UART FIFOs](../readme-rt68ice.md#console-uart-fifos).
+
 # TODO
 
-- MIDI OUT BIOS/XBIOS driver and companion C test are implemented on the
-  `midi-out` branches of `emutos-ice` and `emutos-apps`. Builds and temporary
-  host checks pass. On 2026-11-29, the user confirmed the EmuTOS MIDI output
-  tests work on hardware, including BIOS output and XBIOS `Midiws()`. The
-  RT68ICE monitor test also confirmed audible MT32-pi output that day. See
-  [MIDI OUT](../readme-rt68ice.md#midi-out) for requirements and test steps.
-  MIDI IN electrical integration and receive support remain follow-up work.
+- Extend console stress, overflow/error injection, mixed-peripheral activity,
+  warm-reset and flash-boot checks beyond the completed tests above.
+- MIDI IN electrical integration and receive support; MIDI FIFO-aware software.
 - An EmuTOS temperature API, RTC alarms and the module's EEPROM remain
   deferred. Standalone temperature diagnostics are available in RT68ICE.
   See the [RT68ICE roadmap](https://github.com/fabbrimichele/rt68ice/blob/main/doc/TODOs.md)
