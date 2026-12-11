@@ -27,7 +27,10 @@ rt68ice is an FPGA single board computer using the TG68K CPU core, with
   into the default branches of `emutos-ice` and `emutos-apps`. On 2026-11-29,
   the user confirmed BIOS output and XBIOS `Midiws()` on hardware. SMF-PLAYer
   playback also works at 640x480 in two and four colours. See
-  [MIDI OUT](../readme-rt68ice.md#midi-out).
+  [MIDI OUT](../readme-rt68ice.md#midi-out). The driver now enables the
+  UART16750's 64-byte FIFOs and tracks safe transmit credits for BIOS/XBIOS
+  output. Build, host-model boundary/interleaving checks and 68000 disassembly
+  checks pass; hardware validation of this FIFO update remains pending.
 
 - Console UART16750 FIFO support is merged into `master`:
   64-byte queues, receive-data/timeout draining and buffered transmit calls,
@@ -52,7 +55,8 @@ rt68ice is an FPGA single board computer using the TG68K CPU core, with
 
 - Extend console stress, overflow/error injection, mixed-peripheral activity,
   warm-reset and flash-boot checks beyond the completed tests above.
-- MIDI IN electrical integration and receive support; MIDI FIFO-aware software.
+- MIDI IN electrical integration and receive support. Validate the new MIDI
+  OUT FIFO driver with MIDITEST, sustained playback and warm resets.
 - Broader 68020 application compatibility checks and repeated benchmarks.
   The reported checks do not establish exhaustive instruction compatibility.
 - An EmuTOS temperature API, RTC alarms and the module's EEPROM remain
