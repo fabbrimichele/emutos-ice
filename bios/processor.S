@@ -250,6 +250,10 @@ nosfp:  move.l  a1,(0x08).w     // restore bus error
  */
 _processor_init:
 #ifndef __mcoldfire__           // On ColdFire, the caches are enabled by the pre-OS
+        // A warm boot can retain sysvars from a different CPU configuration.
+        // In particular, rt68ice can switch from 68020 to 68000 while RAM
+        // survives. Always reset the frame type before detecting the CPU.
+        clr.w   _longframe.w
         jbsr    _detect_cpu
         swap    d0
         move.w  d0,_mcpu_subtype    // save processor subtype

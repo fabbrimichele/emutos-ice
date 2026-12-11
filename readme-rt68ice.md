@@ -489,6 +489,45 @@ if the calculated value differs from the header.
   confirmed the subsequent clock-setting, reset and power-cycle checks worked.
 - PSG-compatible audio.
 
+## 68020 compatibility
+
+On 2026-12-06, the existing EmuTOS **20261129** image booted on RT68ICE's
+TG68K 68020 configuration, detected **M68020**, and reported **32256 KiB
+ST-RAM**. Selecting this CPU mode requires the corresponding FPGA bitstream;
+no EmuTOS source change, rebuild or replacement image was needed for that
+initial 68020 validation.
+The CPU/system clock remains 25 MHz and the external data bus remains 16-bit.
+This configuration adds neither an FPU nor an MMU.
+
+Reported hardware checks completed six YAARTTT passes with zero errors over
+`$00026AE8–$01F80000`; pass seven was still clean in the supplied partial log.
+SD reads of programs and MIDI files, a simple text-file write, MIDI playback
+and reset also worked. These are compatibility checks for the tested
+configuration, rather than exhaustive instruction or peripheral validation.
+
+With the same GCC 4.6.4 toolchain on the 68020 core, CoreMark validated at
+**13.559322 iterations/s** for the 68000-targeted binary and **16.006403** for
+the 68020-targeted binary (about **18.05%** higher). The 68000-targeted binary
+scored **13.477089** on the 68000 core. These are single runs; the larger gain
+comes from compiling the benchmark for 68020. EmuTOS itself was unchanged.
+See the [FPGA implementation and full validation report](https://github.com/fabbrimichele/rt68ice/blob/main/doc/cpu-68020.md)
+and [RT68ICE PR #55](https://github.com/fabbrimichele/rt68ice/pull/55).
+
+### Switching back to 68000 with retained RAM
+
+On 2026-12-11, booting EmuTOS after selecting the 68000 FPGA configuration
+failed with a bus error during `getmpb()`. The exception-frame flag
+`longframe` could retain its 68020 value in system-variable RAM across the
+CPU change. The BIOS trap handler then skipped an extra two bytes and read
+an incorrect argument pointer (`$78760000` instead of `$00007876`).
+
+CPU initialization now explicitly clears `longframe` before CPU detection;
+it sets the flag again for 68010 and later CPUs. The updated image built
+successfully, and the user confirmed that it boots with the 68000 FPGA
+configuration. Rebuild and reload EmuTOS to obtain this fix; no FPGA rebuild
+is required for the software correction. Repeat testing in both CPU modes,
+including resets and power cycles, remains useful.
+
 ## SDRAM cache
 
 The current FPGA has an 8 KiB unified cache with four-word burst fills,
@@ -664,6 +703,11 @@ After a successful complete run, reboot normally and run
 
 ## Remaining work
 
+- Broaden application testing on the 68020 FPGA configuration and repeat
+  matched-toolchain benchmarks. Initial EmuTOS boot, six clean YAARTTT passes,
+  basic SD file I/O, MIDI playback and reset are complete; see
+  [68020 compatibility](#68020-compatibility). Extend CPU-switch, warm-reset
+  and cold-start coverage beyond the confirmed 68000 boot with the frame fix.
 - Check boot and recovery behaviour for absent or corrupt SD media. SD SPI
   hardware, driver implementation, file-integrity tests, sequential-throughput
   measurements and verification after a reboot are complete for the tested

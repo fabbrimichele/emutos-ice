@@ -1,5 +1,6 @@
 # EmuTOS porting to rt68ice
-rt68ice is an FPGA single board computer based on 68000
+rt68ice is an FPGA single board computer using the TG68K CPU core, with
+68000 and 68020 configurations.
 
 # Completed
 
@@ -28,7 +29,7 @@ rt68ice is an FPGA single board computer based on 68000
   playback also works at 640x480 in two and four colours. See
   [MIDI OUT](../readme-rt68ice.md#midi-out).
 
-- Console UART16750 FIFO support is implemented on `console-uart-fifo`:
+- Console UART16750 FIFO support is merged into `master`:
   64-byte queues, receive-data/timeout draining and buffered transmit calls,
   preserving the monitor's baud rate. Local checks pass. On 2026-12-10, console
   operation and two 256 KiB XYZ transfers completed with matching SHA-256 at
@@ -38,11 +39,22 @@ rt68ice is an FPGA single board computer based on 68000
   booting older flashed versions caused a later startup failure. See
   [console UART FIFOs](../readme-rt68ice.md#console-uart-fifos).
 
+- The existing EmuTOS 20261129 image boots on the FPGA's 68020 configuration,
+  detects M68020 and reports 32256 KiB ST-RAM. Hardware validation on
+  2026-12-06 included six complete clean YAARTTT passes, SD file reads and a
+  text-file write, MIDI playback and reset. That initial 68020 boot required
+  no image change. Switching back to 68000 with retained RAM needs the
+  exception-frame initialization fix included here; the user confirmed the
+  rebuilt image boots on 2026-12-11. See
+  [68020 compatibility](../readme-rt68ice.md#68020-compatibility).
+
 # TODO
 
 - Extend console stress, overflow/error injection, mixed-peripheral activity,
   warm-reset and flash-boot checks beyond the completed tests above.
 - MIDI IN electrical integration and receive support; MIDI FIFO-aware software.
+- Broader 68020 application compatibility checks and repeated benchmarks.
+  The reported checks do not establish exhaustive instruction compatibility.
 - An EmuTOS temperature API, RTC alarms and the module's EEPROM remain
   deferred. Standalone temperature diagnostics are available in RT68ICE.
   See the [RT68ICE roadmap](https://github.com/fabbrimichele/rt68ice/blob/main/doc/TODOs.md)
@@ -72,4 +84,6 @@ validated at 15.163002 iterations/sec, consistent with the previous 15.180265
 single-run baseline (about 0.11% lower; three additional timer ticks).
 See the [cache section](../readme-rt68ice.md#sdram-cache) for details and the
 RT68ICE validation report. Additional reset/flash-boot and file-I/O checks
-have not been newly reported for this cache version.
+were not reported in that initial 68000 cache test. Subsequent 68020 checks
+confirmed basic file I/O and reset as recorded above; flash boot remains
+a separate follow-up.
