@@ -33,7 +33,7 @@ is incompatible with the old DS1302 FPGA bitstream.
 | SD SPI controller | `$02120000` |
 | YM2149 PSG | `$02124000` |
 | I²C controller (DS3231 at slave address `$68`) | `$02128000` |
-| MIDI UART (T16450) | `$021C4000` |
+| MIDI UART | `$021C4000` |
 
 `include/rt68ice_mmap.h` supplies the shared bases for C drivers, assembly
 interrupt handlers and the framebuffer configuration. The I²C controller uses
@@ -95,14 +95,86 @@ shared memory map as well. The rebuilt RTC object was checked for all eight
 relocated register operands and absence of the legacy base. The corrected
 image subsequently booted successfully on the relocated-device bitstream.
 
+## Console UART FIFOs
+
+The `console-uart-fifo` branch enables the UART16750's **64-byte RX and TX
+FIFOs** for EmuTOS. It requires the UART16750 FPGA implementation; the old
+T16450 implementation is not supported by this FIFO driver. Baud rate and
+framing are inherited from the monitor: **156,250 baud** with the fast monitor,
+or the previous 57,600-baud setting with the earlier monitor. EmuTOS does not
+write the baud divisor during FIFO initialization.
+
+Initialization masks UART interrupts, waits for pending output to finish,
+sets DLAB while writing FCR `$67`, restores the line format and then enables
+receive interrupts on CPU level 3. FCR selects 64-byte mode, resets both queues
+and sets the receive interrupt threshold to **16 bytes**. Smaller input bursts
+are handled by the UART's receive-timeout interrupt.
+
+The receive handler masks off the upper IIR FIFO-status bits and drains all
+available bytes for both receive-data and receive-timeout interrupts. Input
+continues to use the existing serial IOREC, or the IKBD queue when configured
+as the serial console. Their existing software-buffer limits still apply.
+
+Transmit calls can fill the FIFO across successive byte writes. A software
+credit count tracks safe writes from the last empty indication; it waits for
+empty only after those credits are exhausted. Credit checks and writes are
+protected against interrupt-context output, while interrupts are restored
+between polling attempts. Early debug output before FIFO initialization
+retains conservative single-byte handling. MIDI configuration is unchanged.
+
+Build and load the updated image with the UART16750 bitstream already running:
+
+```sh
+make rt68ice
+python3 ~/rt68ice/tools/serial_load.py emutos-rt68ice.img
+```
+
+The uploader defaults to 156,250 baud with the fast monitor. For an older
+57,600-baud monitor, add `--baud 57600`. Picocom can remain open at the matching
+speed to display replies and program output; do not type during the upload.
+The uploader retains its send-delay-run behaviour and does not read replies.
+The 156,250-baud default requires a rebuilt RT68ICE FPGA bitstream. With the
+earlier fast monitor still loaded, use `--baud 312500` until reprogramming.
+The monitor still disables FIFOs on handoff; this driver enables them again
+once its receive handler is installed.
+
+Local validation passed `make rt68ice`, temporary checks of the driver routines
+with simulated registers in all three serial-console routing configurations,
+and a separate GHDL UART FIFO/IRQ test. Checks covered 64-byte RX/TX ordering,
+short-burst timeout interrupts, FIFO status masking, full/empty handling,
+initialization/framing, early output, interrupt masking and reinitialization.
+These were separate driver and UART tests, not complete CPU/OS co-simulation.
+
+On **2026-12-10**, console operation passed and the serial-console-off image
+completed **two 256 KiB XYZ transfers**, with completion on both ends and
+matching SHA-256:
+`c20b55f01c3ee2e174e5b9c67b757286d4cca2674c5f6f765c2ff58276aabcba`.
+The current RT68ICE host/monitor rate is **156,250 baud**, inherited by this
+driver without programming its divisor. Four consecutive monitor uploads also
+passed with atomic host baud/raw setup. These establish the reported paths;
+longer stress, overflow/error injection and mixed-peripheral testing remain
+follow-ups. Earlier transfer-completion failures preceded these successful
+checks; not every earlier symptom has a separately proven cause.
+
+On hardware, check boot output, individual serial keystrokes, short pasted
+commands and longer input while USB keyboard/mouse and timers remain responsive.
+Check serial output and a warm reset as well. In a serial-console build, single
+keystrokes below the RX threshold specifically exercise timeout handling. For
+register inspection, IIR at `$02104004` has FIFO status bits `$E0` set; a pending
+RX-data interrupt reads `$E4`, RX timeout `$EC`, and no pending interrupt `$E1`.
+IIR/LSR reads have acknowledgement side effects, so inspect with interrupts
+masked or use a controlled diagnostic rather than reading them concurrently
+with the driver.
+
 ## MIDI OUT
 
-The `midi-out` branch adds polling MIDI output using the independent T16450
-UART at `$021C4000`. It initializes 31,250 baud, 8N1 from the 25 MHz system
-clock (divisor 50), with interrupts disabled. It does not change the console
-UART's configuration. A matching FPGA bitstream from RT68ICE's `midi-out`
-branch / [PR #52](https://github.com/fabbrimichele/rt68ice/pull/52) is required;
-older FPGA builds do not map this UART and cannot run this image safely.
+Polling MIDI output uses the independent UART at `$021C4000`, now UART16750
+on current RT68ICE hardware in place of the original T16450. It initializes
+31,250 baud, 8N1 from the 25 MHz system clock (divisor 50), with interrupts and
+MIDI FIFOs disabled. The console FIFO changes do not modify this MIDI driver.
+The MIDI device map was introduced by [RT68ICE PR #52](https://github.com/fabbrimichele/rt68ice/pull/52);
+FPGA builds predating that map cannot run this image safely. Console FIFO
+support additionally requires the UART16750 FPGA implementation.
 
 - BIOS `Bconout(3, byte)` sends a MIDI byte.
 - BIOS `Bcostat(4)` returns -1 when the MIDI transmitter can accept a byte,
@@ -179,13 +251,15 @@ during the approximately 10-second startup window. See
 Then load it with:
 
 ```shell
-python3 ~/rt68ice/tools/serial_load.py --port /dev/ttyACM0 --baud 57600 emutos-rt68ice.img
+python3 ~/rt68ice/tools/serial_load.py --port /dev/ttyACM0 emutos-rt68ice.img
 ```
 
-Close any serial terminal before loading. The script sends the image unchanged
-and then sends `run 01F80000`; the monitor performs the CRC check. To load without
-automatically sending `run`, add `--no-run`, reconnect the terminal, and check
-for `Done.` before entering `run 01F80000`.
+The fast monitor/uploader default is 156,250 baud; use `--baud 57600` with an
+older monitor. Picocom may remain open at the same speed to display monitor
+replies; do not type during upload. The script sends the image unchanged,
+waits briefly and then sends `run 01F80000`; it does not read acknowledgements.
+The monitor performs the CRC check. To load without automatically sending
+`run`, add `--no-run` and check for `Done.` before entering `run 01F80000`.
 
 ### Flash programming and booting
 
@@ -420,7 +494,8 @@ if the calculated value differs from the header.
 On 2026-12-06, the existing EmuTOS **20261129** image booted on RT68ICE's
 TG68K 68020 configuration, detected **M68020**, and reported **32256 KiB
 ST-RAM**. Selecting this CPU mode requires the corresponding FPGA bitstream;
-no EmuTOS source change, rebuild or replacement image was needed.
+no EmuTOS source change, rebuild or replacement image was needed for that
+initial 68020 validation.
 The CPU/system clock remains 25 MHz and the external data bus remains 16-bit.
 This configuration adds neither an FPU nor an MMU.
 
@@ -435,8 +510,23 @@ With the same GCC 4.6.4 toolchain on the 68020 core, CoreMark validated at
 the 68020-targeted binary (about **18.05%** higher). The 68000-targeted binary
 scored **13.477089** on the 68000 core. These are single runs; the larger gain
 comes from compiling the benchmark for 68020. EmuTOS itself was unchanged.
-See the [FPGA implementation and full validation report](https://github.com/fabbrimichele/rt68ice/blob/cpu-68020/doc/cpu-68020.md)
+See the [FPGA implementation and full validation report](https://github.com/fabbrimichele/rt68ice/blob/main/doc/cpu-68020.md)
 and [RT68ICE PR #55](https://github.com/fabbrimichele/rt68ice/pull/55).
+
+### Switching back to 68000 with retained RAM
+
+On 2026-12-11, booting EmuTOS after selecting the 68000 FPGA configuration
+failed with a bus error during `getmpb()`. The exception-frame flag
+`longframe` could retain its 68020 value in system-variable RAM across the
+CPU change. The BIOS trap handler then skipped an extra two bytes and read
+an incorrect argument pointer (`$78760000` instead of `$00007876`).
+
+CPU initialization now explicitly clears `longframe` before CPU detection;
+it sets the flag again for 68010 and later CPUs. The updated image built
+successfully, and the user confirmed that it boots with the 68000 FPGA
+configuration. Rebuild and reload EmuTOS to obtain this fix; no FPGA rebuild
+is required for the software correction. Repeat testing in both CPU modes,
+including resets and power cycles, remains useful.
 
 ## SDRAM cache
 
@@ -616,8 +706,8 @@ After a successful complete run, reboot normally and run
 - Broaden application testing on the 68020 FPGA configuration and repeat
   matched-toolchain benchmarks. Initial EmuTOS boot, six clean YAARTTT passes,
   basic SD file I/O, MIDI playback and reset are complete; see
-  [68020 compatibility](#68020-compatibility). No EmuTOS CPU-mode implementation
-  remains necessary for these tested paths.
+  [68020 compatibility](#68020-compatibility). Extend CPU-switch, warm-reset
+  and cold-start coverage beyond the confirmed 68000 boot with the frame fix.
 - Check boot and recovery behaviour for absent or corrupt SD media. SD SPI
   hardware, driver implementation, file-integrity tests, sequential-throughput
   measurements and verification after a reboot are complete for the tested
@@ -650,3 +740,83 @@ Any such change should preserve shared SD/flash controller selection and be
 checked with the same mixed-size integrity, sequential-throughput and
 normal-reboot readback tests, plus monitor flash boot. Record results in the
 [validation report](https://github.com/fabbrimichele/rt68ice/blob/main/doc/validation.md#cpu-word-access-spi-interface).
+
+### XYZ transfer and power-cycle checks
+
+Use `RT68ICE_DEFS=-DCONF_SERIAL_CONSOLE=0` for XYZ so received bytes enter the
+RS232 IOREC instead of the console keyboard queue. Clean when switching that
+option to avoid mixing differently configured objects. Use USB keyboard and
+display input to operate EmuTOS:
+
+```sh
+make clean
+make rt68ice RT68ICE_DEFS=-DCONF_SERIAL_CONSOLE=0
+```
+
+**FPGA SRAM programming and serial-loaded EmuTOS are temporary.** After moving
+the SD card to Linux and power-cycling, older flash images may boot instead.
+This caused a later startup failure; reloading both tested versions resolved
+it. With SW1 OFF and SW0 OFF, reload before repeating the test:
+
+```sh
+cd ~/rt68ice
+make prog
+python3 tools/serial_load.py ~/emutos-ice/emutos-rt68ice.img
+```
+
+Create the test file in a persistent folder before starting XYZ:
+
+```sh
+mkdir -p ~/uart-test
+dd if=/dev/urandom of=~/uart-test/FIFOTEST.BIN bs=1024 count=256
+sha256sum ~/uart-test/FIFOTEST.BIN
+```
+
+Remove the previous destination test file, start XYZ in receive mode, and close
+picocom. Explicitly configure the PC port because terminal exit can restore
+older settings. The validated sender uses the original `sz -b -e` options,
+without diagnostic packet/window limits:
+
+```sh
+python3 - <<'PYCODE'
+import os, subprocess, sys
+sys.path.insert(0, os.path.expanduser("~/rt68ice/tools"))
+from serial_load import configure_serial
+filename = os.path.expanduser("~/uart-test/FIFOTEST.BIN")
+if not os.path.isfile(filename):
+    raise SystemExit("Create ~/uart-test/FIFOTEST.BIN before starting XYZ")
+with open("/dev/ttyACM0", "r+b", buffering=0) as port:
+    configure_serial(port.fileno(), 156250)
+    subprocess.run(["sz", "-b", "-e", filename],
+                   stdin=port, stdout=port, check=True)
+PYCODE
+```
+
+Require completion on both ends without timeout, cancellation or a skipped-file
+message. Safely move the card to Linux and compare the file size (262,144 bytes)
+and hashes:
+
+```sh
+sha256sum ~/uart-test/FIFOTEST.BIN
+sha256sum /run/media/michele/EMUTOS/FIFOTEST.BIN
+```
+
+The software RS232 queue remains 256 bytes. Increasing it was considered during
+diagnosis but was not needed for the verified transfers. These tests do not
+prove it can absorb arbitrary delays or sustained unthrottled traffic.
+
+### FPGA UART integration requirements
+
+Use the updated RT68ICE bitstream with stable CPU write direction for console
+and MIDI and upper-byte strobe-qualified UART selection. The old pulsed-write
+mapping could generate unintended reads during TX and consume RX bytes; a GHDL
+negative control reproduced that fault. The correction and bus-controller
+regression pass, and the latest board checks above used the corrected build.
+Host configuration also now applies raw/custom baud in one operation without
+an intermediate 38,400-baud setting and allows 100 ms to settle before sending.
+
+No EmuTOS source change is required when the monitor's baud changes: the driver
+inherits it. This PR adds the FIFO initialization/interrupt/transmit support.
+MIDI remains at 31,250 baud with its existing driver; MIDI FIFO support and
+MIDI IN remain follow-ups. See [RT68ICE serial documentation](https://github.com/fabbrimichele/rt68ice/blob/monitor-uart-fifo/doc/serial.md)
+for the companion firmware/hardware changes and their validation limits.
