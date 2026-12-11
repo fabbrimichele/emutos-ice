@@ -170,8 +170,10 @@ with the driver.
 
 Polling MIDI output uses the independent UART at `$021C4000`, now UART16750
 on current RT68ICE hardware in place of the original T16450. It initializes
-31,250 baud, 8N1 from the 25 MHz system clock (divisor 50), with interrupts and
-MIDI FIFOs disabled. The console FIFO changes do not modify this MIDI driver.
+31,250 baud, 8N1 from the 25 MHz system clock (divisor 50), with 64-byte
+hardware FIFOs enabled and MIDI interrupts disabled. FIFO support requires
+the UART16750 FPGA implementation; the older T16450 configuration is no longer
+supported by this MIDI driver.
 The MIDI device map was introduced by [RT68ICE PR #52](https://github.com/fabbrimichele/rt68ice/pull/52);
 FPGA builds predating that map cannot run this image safely. Console FIFO
 support additionally requires the UART16750 FPGA implementation.
@@ -181,12 +183,26 @@ support additionally requires the UART16750 FPGA implementation.
   otherwise 0. TOS swaps the MIDI and keyboard output-status vectors.
   `Bconstat(3)` is input status, not output status.
 - XBIOS `Midiws(count_minus_one, buffer)` uses the same output driver.
+- The driver queues up to 64 bytes after observing an empty transmit FIFO.
+  It tracks conservative free-space credits because the UART's THRE bit
+  reports empty, rather than whether one more byte fits. Status queries do
+  not consume credits. When credits run out, output waits for empty before
+  refilling them; a partially drained FIFO may therefore still report busy.
+- Checking space, reserving a slot and writing the byte happen with CPU
+  interrupts masked. Each wait iteration restores the caller's interrupt
+  mask, allowing normal foreground output to coexist with USB and timer
+  interrupts. Calls made with interrupts already masked preserve that mask.
+- Initialization drains previous output before resetting both FIFOs, enables
+  64-byte mode with DLAB set, and retains divisor 50. The receive FIFO is
+  enabled by the shared FIFO control bit; MIDI receive support is still
+  pending. The wire rate remains 31,250 baud; buffering reduces software
+  waiting for short bursts and does not increase MIDI bandwidth.
 - MIDI IN is not implemented; the input queue remains empty. Direct access
   to Atari MIDI ACIA registers is not emulated. Output calls are blocking,
   matching the existing EmuTOS MIDI output convention.
 
 Build with `make rt68ice`, then upload the rebuilt image using the commands
-below. Use the C test in the companion `emutos-apps` repository:
+below. No FPGA rebuild is needed if both UARTs already use UART16750. Use the C test in the companion `emutos-apps` repository:
 
 ```sh
 make -C ../emutos-apps/rt68ice/miditest
@@ -207,6 +223,26 @@ byte accesses to the MIDI UART and divisor 50. These checks do not replace
 hardware testing. On 2026-11-29, the user confirmed the EmuTOS driver and
 C application work on hardware, including BIOS output and XBIOS `Midiws()`.
 The preceding monitor assembly test also produced audible MT32-pi output.
+
+### MIDI FIFO validation
+
+Local validation of the FIFO update includes a successful `make rt68ice`
+build and temporary host checks using the actual MIDI driver functions with
+a modeled UART. These cover a 513-byte stream, the 64-byte boundary,
+busy/status queries without
+consuming slots, empty-FIFO credit replenishment, byte order, waiting with
+the caller's interrupt mask restored, interrupt-context interleaving and
+reinitialization. Compiled 68000 disassembly confirms byte-wide MIDI register
+accesses, divisor 50, FCR `$27` while DLAB is set, and atomic credit/write
+handling. These checks do not replace FPGA timing or hardware playback tests.
+
+Hardware validation of this FIFO update remains pending. With the updated
+image, run MIDITEST's BIOS tone/scale, XBIOS `Midiws()` and panic options, then
+play a multi-instrument MIDI file with SMF-PLAYer, including percussion.
+Exercise USB keyboard/mouse input during playback, check for missing or stuck
+notes, and repeat playback after a warm reset. A controlled burst longer than
+64 bytes and sustained output would extend the coverage. Previously reported
+MIDI playback tests above used the earlier one-byte polling driver.
 
 ## Building and loading EmuTOS
 

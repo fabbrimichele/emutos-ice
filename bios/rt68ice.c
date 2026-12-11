@@ -60,6 +60,8 @@ static void process_usb_modifier(UBYTE, UBYTE, UBYTE, UBYTE);
 #define MIDI_DLL MIDI_THR
 #define MIDI_IER *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x02)
 #define MIDI_DLM MIDI_IER
+#define MIDI_FCR *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x04)
+#define MIDI_FCR_INIT 0x27 /* Enable/reset 64-byte RX/TX FIFOs, RX trigger 1 */
 #define MIDI_LCR *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x06)
 #define MIDI_MCR *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x08)
 #define MIDI_LSR *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x0a)
@@ -415,27 +417,67 @@ void rt68ice_setrez(WORD rez, WORD videlmode)
 /******************************************************************************/
 /* MIDI OUT                                                                   */
 /******************************************************************************/
+/* Conservative free-space credits: refill only when THRE reports empty.
+ * Access with interrupts masked so foreground and interrupt output share
+ * the same credits without overflowing the hardware FIFO.
+ */
+static UBYTE midi_tx_slots;
+
 void rt68ice_midi_init(void)
 {
+    WORD old_sr = set_sr(0x2700);
+
     MIDI_LCR = 0x03;         /* 8N1, divisor latch disabled */
     MIDI_IER = 0;            /* polling only; MIDI IRQ is not connected */
     MIDI_MCR = 0;
+    /* A warm restart may leave output queued. Drain it before resetting. */
+    while (!(MIDI_LSR & UART_LSR_TEMT))
+        ;
     MIDI_LCR = 0x83;         /* enable divisor latch */
     MIDI_DLM = 0;
     MIDI_DLL = 50;           /* 25 MHz / (16 * 50) = 31,250 baud */
+    MIDI_FCR = MIDI_FCR_INIT; /* 64-byte mode requires DLAB set */
     MIDI_LCR = 0x03;
+    midi_tx_slots = UART_FIFO_SIZE;
+    set_sr(old_sr);
+}
+
+/* Called with interrupts masked. Transmitted bytes can only add free space;
+ * reserving at most 64 writes after observing empty is therefore safe.
+ */
+static BOOL rt68ice_midi_tx_ready(void)
+{
+    if (MIDI_LSR & UART_LSR_THE)
+        midi_tx_slots = UART_FIFO_SIZE;
+    return midi_tx_slots != 0;
 }
 
 BOOL rt68ice_midi_can_write(void)
 {
-    return MIDI_LSR & UART_LSR_THE;
+    BOOL ready;
+    WORD old_sr = set_sr(0x2700);
+
+    ready = rt68ice_midi_tx_ready();
+    set_sr(old_sr);
+    return ready;
 }
 
 void rt68ice_midi_write_byte(UBYTE b)
 {
-    while (!rt68ice_midi_can_write())
-        ;
-    MIDI_THR = b;
+    for (;;)
+    {
+        WORD old_sr = set_sr(0x2700);
+
+        if (rt68ice_midi_tx_ready())
+        {
+            midi_tx_slots--;
+            MIDI_THR = b;
+            set_sr(old_sr);
+            return;
+        }
+        /* Restore the caller's interrupt mask while waiting for space. */
+        set_sr(old_sr);
+    }
 }
 
 /******************************************************************************/
