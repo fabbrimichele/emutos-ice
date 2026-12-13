@@ -184,6 +184,8 @@ _init_acia_vecs:
 #else
         move.l  #_midisys,midisys-_kbdvecs(a1)
 #endif
+#elif defined(MACHINE_RT68ICE)
+        move.l  #_rt68ice_midi_int_c,midisys-_kbdvecs(a1)
 #endif /* CONF_WITH_MIDI_ACIA */
 #if CONF_WITH_IKBD_ACIA
 #ifdef __mcoldfire__
@@ -311,6 +313,26 @@ midirts:
         rts
 
 #endif /* CONF_WITH_MIDI_ACIA */
+
+#ifdef MACHINE_RT68ICE
+        // C-callable bridges to the register-ABI MIDI callbacks.
+        // A UBYTE occupies one word with -mshort; its byte is at 5(sp).
+        .globl  _rt68ice_midi_rx_byte
+        .globl  _rt68ice_midi_rx_error
+_rt68ice_midi_rx_byte:
+        move.l  midivec,a0
+        bra.s   rt68ice_call_midivec
+_rt68ice_midi_rx_error:
+        move.l  vmiderr,a0
+rt68ice_call_midivec:
+        // Callbacks may clobber d0-d3/a0-a3, including C callee-saved regs.
+        movem.l d2-d3/a2-a3,-(sp)
+        moveq   #0,d0
+        move.b  21(sp),d0
+        jsr     (a0)
+        movem.l (sp)+,d2-d3/a2-a3
+        rts
+#endif
 
 _midivec:
         // push byte data in d0 into midi iorec.

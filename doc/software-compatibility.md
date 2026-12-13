@@ -92,6 +92,18 @@ tested firmware configuration.
 - Screen mode is recorded per application below. Other software and
   peripheral configuration details were not recorded.
 
+### C03
+
+- Date recorded: 2026-12-13.
+- Machine: RT68ICE on iCESugar Pro, 32 MiB SDRAM, EmuTOS at `$01F80000`.
+- FPGA: UART16750 MIDI at `$021C4000`, RX on H3 through an opto-isolated
+  3.3 V interface, receive IRQ routed to CPU level 2 (`midi-interrupt`).
+- EmuTOS: `midi-in-driver`, FIFO receive through the standard MIDI callbacks
+  and BIOS queue; MIDIIN.TOS works as reported by the user. Source branch
+  names describe the candidate changes, not hashes of the programmed images.
+- Exact CPU mode, loaded binary hashes, keyboard model and synth setup were
+  not separately reported for this session. Video modes are recorded per row.
+
 ## Compatibility list
 
 Use one row per program version and configuration. List resolution and colour
@@ -111,6 +123,8 @@ details in the notes as needed.
 | Everest | 3.6Eß (23.1.1999) | C01 | 640x480 / 1; 640x480 / 2; 640x240 / 4 | None reported | 2026-11-07 | Works | Created, saved and reopened a file; search, keyboard Help key, block selection and copy tested successfully. Startup reports minimum resolution 640x200. |
 | Krabat Chess | 1-0b | C01 | 640x480 / 1; 640x400 / 1; 640x200 / 2 | 640x480 / 2; 640x240 / 2; 320x200 (bpp not recorded) | 2026-11-08 | Works | Runs incorrectly at 640x480 / 2 and 640x240 / 2; exact symptoms unrecorded. Rejects 320x200 and asks for at least medium resolution; that restriction alone is not a platform failure. Specific gameplay, input and save/load checks not recorded. |
 | SMF-PLAYer | Build Jun 2 1994 | C02 | 640x480 / 1 (2 colours); 640x480 / 2 (4 colours) | None reported | 2026-11-29 | Works | User confirmed MIDI playback works in both listed modes with the MIDI OUT setup. Playback controls, other files, other screen modes and exit behaviour were not separately recorded. |
+| MIDIIN.TOS | BIOS input diagnostic; build hash not recorded | C03 | Resolution/bpp not recorded | None reported | 2026-12-13 | Works | User confirmed MIDI input test works on EmuTOS. Counters, exit, sustained traffic and reset were not separately reported. |
+| Sweet Sixteen (`Sweet_16.prg`) | Version/hash of loaded copy not reported | C03 | None confirmed | 640x400 / 1; 640x200 / 2 | 2026-12-13 | Fails | Bus error at `text+$289F0` in both modes. A0 points to Atari MFP IERA `$FFFFFA07`; local matching-text-size executable accesses this register directly. See failure analysis below. |
 | ... | ... | C01 | ... | ... | YYYY-MM-DD | Not tested | ... |
 
 ## Session notes
@@ -190,3 +204,28 @@ Paste relevant output here, or remove this block.
 
 A failure alone does not identify the cause. Keep observations separate from
 suspected CPU, EmuTOS, video, input or unsupported Atari-hardware issues.
+
+### Sweet Sixteen — direct Atari MFP access (2026-12-13)
+
+The user reported the same bus error in 640x400 / 1 bpp and 640x200 / 2 bpp:
+`pc=$0004C54C`, `text=$00023B5C`, offset `$289F0`, and `A0=$FFFFFA07`.
+RT68ICE does not map the Atari MFP register block; `$FFFFFA07` is interrupt
+enable register A. The TG68K 68000 bus-error frame has placeholder fields,
+so its printed `addr=$00042004` is not reliable as the failing address.
+
+The local downloaded `Sweet_16.prg` has text size `$2BF3E`, matching the
+text/data boundary in the report. Disassembly around that offset shows:
+
+```asm
+$289E8: movea.w #$FA07,a0
+$289EC: move.b  (a0),d0
+$289F4: ori.b   #$06,(a0)
+```
+
+This supports direct MFP access as the cause, rather than a BIOS MIDI input
+failure. The local executable's SHA-256 is
+`df151d07bffbcc2fe02ab444880eaa670ea9518bae589efdcf351ded1fc8ca24`;
+a hash of the copy loaded on the board was not supplied. No workaround or
+application patch has been validated. MFP emulation or application changes
+are separate compatibility work; the successful MIDIIN.TOS result establishes
+the BIOS input path, not universal Atari sequencer compatibility.

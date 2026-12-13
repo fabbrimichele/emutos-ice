@@ -457,11 +457,20 @@ static void bios_init(void)
      */
     KDEBUG(("kbd_init()\n"));
     kbd_init();         /* init keyboard, disable mouse and joystick */
+#ifndef MACHINE_RT68ICE
     KDEBUG(("midi_init()\n"));
     midi_init();        /* init MIDI acia so that kbd acia irq works */
+#endif
     KDEBUG(("init_acia_vecs()\n"));
     init_acia_vecs();   /* Init the ACIA interrupt vector and related stuff */
     KDEBUG(("after init_acia_vecs()\n"));
+#ifdef MACHINE_RT68ICE
+    /* Level-2 receive IRQs can fire immediately: initialize the queue and
+     * Kbdvbase callbacks before enabling the UART interrupt source.
+     */
+    KDEBUG(("midi_init()\n"));
+    midi_init();
+#endif
     boot_status |= MIDI_AVAILABLE;  /* track progress */
 
     /* Enable 50 Hz processing */
