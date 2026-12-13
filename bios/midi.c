@@ -38,7 +38,7 @@ LONG bconin3(void)
     while(!bconstat3())
         ;
 
-#if CONF_WITH_MIDI_ACIA
+#if CONF_WITH_MIDI_ACIA || defined(MACHINE_RT68ICE)
     {
         WORD old_sr;
         LONG value;

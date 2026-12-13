@@ -53,15 +53,20 @@ static void process_usb_modifier(UBYTE, UBYTE, UBYTE, UBYTE);
 #define UART_FIFO_SIZE          64
 #define UART_IIR_ID_MASK        0x0f
 #define UART_IIR_RX_DATA        0x04
+#define UART_IIR_RX_STATUS      0x06
 #define UART_IIR_RX_TIMEOUT     0x0c
 
 /* MIDI UART: upper-byte registers at even offsets. */
 #define MIDI_THR *(volatile UBYTE*)(RT68ICE_MIDI_BASE)
+#define MIDI_RBR MIDI_THR
 #define MIDI_DLL MIDI_THR
 #define MIDI_IER *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x02)
 #define MIDI_DLM MIDI_IER
 #define MIDI_FCR *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x04)
-#define MIDI_FCR_INIT 0x27 /* Enable/reset 64-byte RX/TX FIFOs, RX trigger 1 */
+#define MIDI_IIR MIDI_FCR /* Read alias: interrupt identification */
+#define MIDI_FCR_INIT 0x67 /* Enable/reset 64-byte RX/TX FIFOs, RX trigger 16 */
+#define MIDI_IER_RX 0x05 /* Receive-data/timeout and line-status interrupts */
+#define MIDI_LSR_OVERRUN 0x02
 #define MIDI_LCR *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x06)
 #define MIDI_MCR *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x08)
 #define MIDI_LSR *(volatile UBYTE*)(RT68ICE_MIDI_BASE + 0x0a)
@@ -144,6 +149,8 @@ void rt68ice_init(void)
      */
     USB_IRQ_ENABLE = 0;
     UART_IER = 0;
+    MIDI_LCR = 0x03; /* Clear DLAB before disabling the MIDI interrupt source. */
+    MIDI_IER = 0;
     VIDEO_IRQ_ENABLE = 0;
     TIMER_CONTROL = 0;
 }
@@ -415,20 +422,24 @@ void rt68ice_setrez(WORD rez, WORD videlmode)
 }
 
 /******************************************************************************/
-/* MIDI OUT                                                                   */
+/* MIDI                                                                       */
 /******************************************************************************/
 /* Conservative free-space credits: refill only when THRE reports empty.
  * Access with interrupts masked so foreground and interrupt output share
  * the same credits without overflowing the hardware FIFO.
  */
 static UBYTE midi_tx_slots;
+/* TX status reads also acknowledge LSR errors; retain overrun until RX can
+ * notify vmiderr. All accesses are protected against interrupt nesting.
+ */
+static UBYTE midi_rx_overrun;
 
 void rt68ice_midi_init(void)
 {
     WORD old_sr = set_sr(0x2700);
 
     MIDI_LCR = 0x03;         /* 8N1, divisor latch disabled */
-    MIDI_IER = 0;            /* polling only; MIDI IRQ is not connected */
+    MIDI_IER = 0;
     MIDI_MCR = 0;
     /* A warm restart may leave output queued. Drain it before resetting. */
     while (!(MIDI_LSR & UART_LSR_TEMT))
@@ -439,7 +450,49 @@ void rt68ice_midi_init(void)
     MIDI_FCR = MIDI_FCR_INIT; /* 64-byte mode requires DLAB set */
     MIDI_LCR = 0x03;
     midi_tx_slots = UART_FIFO_SIZE;
+    midi_rx_overrun = 0;
+    /* init_acia_vecs() must have initialized the MIDI IOREC and callbacks. */
+    VEC_LEVEL2 = rt68ice_midi_int;
+    MIDI_IER = MIDI_IER_RX;
     set_sr(old_sr);
+}
+
+void rt68ice_midi_int_c(void)
+{
+    for (;;)
+    {
+        UBYTE id = MIDI_IIR & UART_IIR_ID_MASK;
+
+        if ((id != UART_IIR_RX_DATA) && (id != UART_IIR_RX_TIMEOUT)
+            && (id != UART_IIR_RX_STATUS))
+            return;
+
+        for (;;)
+        {
+            UBYTE status, data, overrun;
+            WORD old_sr = set_sr(0x2700);
+
+            status = MIDI_LSR;
+            midi_rx_overrun |= status & MIDI_LSR_OVERRUN;
+            if (!(status & UART_LSR_DR))
+            {
+                set_sr(old_sr);
+                break;
+            }
+            data = MIDI_RBR;
+            overrun = midi_rx_overrun;
+            midi_rx_overrun = 0;
+            set_sr(old_sr);
+
+            /* The default midivec queues the byte; applications may replace
+             * it. Keep raw MIDI bytes, including running status and realtime.
+             * A full IOREC drops input, but the hardware FIFO is still drained.
+             */
+            rt68ice_midi_rx_byte(data);
+            if (overrun)
+                rt68ice_midi_rx_error(data);
+        }
+    }
 }
 
 /* Called with interrupts masked. Transmitted bytes can only add free space;
@@ -447,7 +500,10 @@ void rt68ice_midi_init(void)
  */
 static BOOL rt68ice_midi_tx_ready(void)
 {
-    if (MIDI_LSR & UART_LSR_THE)
+    UBYTE status = MIDI_LSR;
+
+    midi_rx_overrun |= status & MIDI_LSR_OVERRUN;
+    if (status & UART_LSR_THE)
         midi_tx_slots = UART_FIFO_SIZE;
     return midi_tx_slots != 0;
 }

@@ -171,7 +171,7 @@ with the driver.
 Polling MIDI output uses the independent UART at `$021C4000`, now UART16750
 on current RT68ICE hardware in place of the original T16450. It initializes
 31,250 baud, 8N1 from the 25 MHz system clock (divisor 50), with 64-byte
-hardware FIFOs enabled and MIDI interrupts disabled. FIFO support requires
+hardware FIFOs enabled, receive interrupts on CPU level 2, and polling output. FIFO support requires
 the UART16750 FPGA implementation; the older T16450 configuration is no longer
 supported by this MIDI driver.
 The MIDI device map was introduced by [RT68ICE PR #52](https://github.com/fabbrimichele/rt68ice/pull/52);
@@ -194,15 +194,15 @@ support additionally requires the UART16750 FPGA implementation.
   interrupts. Calls made with interrupts already masked preserve that mask.
 - Initialization drains previous output before resetting both FIFOs, enables
   64-byte mode with DLAB set, and retains divisor 50. The receive FIFO is
-  enabled by the shared FIFO control bit; MIDI receive support is still
-  pending. The wire rate remains 31,250 baud; buffering reduces software
+  serviced by the [MIDI IN driver](#midi-in). The wire rate remains 31,250 baud; buffering reduces software
   waiting for short bursts and does not increase MIDI bandwidth.
-- MIDI IN is not implemented; the input queue remains empty. Direct access
-  to Atari MIDI ACIA registers is not emulated. Output calls are blocking,
+- MIDI IN uses the standard BIOS input queue and callbacks described below.
+  Direct access to Atari MIDI ACIA registers is not emulated. Output calls are blocking,
   matching the existing EmuTOS MIDI output convention.
 
 Build with `make rt68ice`, then upload the rebuilt image using the commands
-below. No FPGA rebuild is needed if both UARTs already use UART16750. Use the C test in the companion `emutos-apps` repository:
+below. This image requires UART16750 with MIDI IRQ routing to level 2; see
+[MIDI IN](#midi-in). Use the C output test in the companion `emutos-apps` repository:
 
 ```sh
 make -C ../emutos-apps/rt68ice/miditest
@@ -226,7 +226,7 @@ The preceding monitor assembly test also produced audible MT32-pi output.
 
 ### MIDI FIFO validation
 
-Local validation of the FIFO update includes a successful `make rt68ice`
+Local validation of the original MIDI OUT FIFO update includes a successful `make rt68ice`
 build and temporary host checks using the actual MIDI driver functions with
 a modeled UART. These cover a 513-byte stream, the 64-byte boundary,
 busy/status queries without
@@ -236,13 +236,78 @@ reinitialization. Compiled 68000 disassembly confirms byte-wide MIDI register
 accesses, divisor 50, FCR `$27` while DLAB is set, and atomic credit/write
 handling. These checks do not replace FPGA timing or hardware playback tests.
 
-Hardware validation of this FIFO update remains pending. With the updated
-image, run MIDITEST's BIOS tone/scale, XBIOS `Midiws()` and panic options, then
+On 2026-12-11, the user confirmed MIDI playback with the FIFO update, which
+was subsequently merged. To extend coverage with the full-duplex driver, run MIDITEST's BIOS tone/scale, XBIOS `Midiws()` and panic options, then
 play a multi-instrument MIDI file with SMF-PLAYer, including percussion.
 Exercise USB keyboard/mouse input during playback, check for missing or stuck
 notes, and repeat playback after a warm reset. A controlled burst longer than
 64 bytes and sustained output would extend the coverage. Previously reported
-MIDI playback tests above used the earlier one-byte polling driver.
+MIDI playback tests from 2026-11-29 used the earlier one-byte polling driver.
+
+## MIDI IN
+
+The MIDI UART16750 receive interrupt is routed to **CPU level 2**, below
+console serial (3), video (4), timer (5) and USB (6). This driver requires
+that FPGA routing, validated with the standalone `midi_in_irq_test` monitor
+application on 2026-12-13. A UART16750 bitstream with working polling RX
+alone is insufficient. If the level-2 routing is already programmed, no
+further FPGA rebuild is needed to test this EmuTOS image.
+
+Connect the opto-isolated MIDI receiver's 3.3 V logic output to H3, sharing
+logic-side ground with the FPGA. Do not connect DIN current-loop signals
+directly to FPGA pins. See the [RT68ICE MIDI diagnostics and wiring](https://github.com/fabbrimichele/rt68ice/blob/main/doc/midi.md).
+
+The driver configures 31,250 baud/8N1, 64-byte RX/TX FIFOs, a 16-byte receive
+threshold (FCR `$67`) and receive-data/timeout plus line-status interrupts
+(IER `$05`). Short packets are serviced through the character timeout,
+approximately 1.28 ms after reception stops. The handler drains the FIFO
+and forwards every raw byte through `Kbdvbase()->midivec`, including Active
+Sensing (`FE`), MIDI Clock (`F8`) and bytes using running status. It does not
+parse MIDI messages or automatically echo received data to MIDI OUT.
+
+- BIOS `Bconstat(3)` returns -1 when input is queued, otherwise 0.
+- BIOS `Bconin(3)` waits for and returns the next byte as a nonnegative value
+  in the range 0-255.
+- XBIOS `Iorec(2)` exposes the standard MIDI IOREC. Its default 128-byte
+  buffer has 127 usable slots. The default `midivec` respects a buffer or
+  size installed by the application, wraps indices and discards new bytes
+  when full. The hardware FIFO is still drained when this queue is full.
+- Applications can replace the normal register-ABI `midivec`, `vmiderr` and
+  `midisys` callbacks. The IRQ wrapper and C-callable bridges preserve the
+  required registers. The default `midivec` queues input; a replacement
+  callback must chain it if BIOS input should remain available.
+- Hardware overrun invokes `vmiderr` with the next delivered byte. Transmit
+  LSR reads acknowledge UART errors too, so the driver retains overrun until
+  reception can notify the callback. Line-status reads acknowledge parity,
+  framing and break indications; input is forwarded as raw bytes. These
+  hooks do not emulate Atari ACIA registers or MFP interrupts.
+
+Startup first disables stale MIDI IRQs, then initializes the IOREC and
+callbacks before installing the level-2 vector and enabling reception. This
+also applies to warm reset with continuing keyboard/Active Sensing traffic.
+MIDI OUT keeps its existing FIFO credits and divisor 50.
+
+Validation: `make rt68ice` succeeds. A temporary co-simulation runs functions
+from the compiled EmuTOS image on the real translated TG68K core in both
+68000 and 68020 modes with modeled UART registers. It checks receive-data,
+timeout and line-status handling; unsigned BIOS reads (including NUL and FF);
+IOREC overflow/wrap and application-resized queues; custom MIDI callbacks
+that clobber scratch registers; overrun acknowledgement during TX; a
+status-only interrupt; and warm initialization with pending input. The image
+header/CRC is checked, and the unchanged Atari ACIA backend still compiles.
+These checks do not replace physical UART/FIFO timing or OS hardware tests.
+
+On 2026-12-13, the user confirmed that
+[MIDIIN.TOS](https://github.com/fabbrimichele/emutos-apps/tree/main/rt68ice/midiin)
+works on EmuTOS with this receive driver, exercising BIOS `Bconstat(3)` and
+`Bconin(3)`. This confirms basic end-to-end reception, following successful
+standalone polling and level-2 IRQ monitor tests. Upload the rebuilt image
+and run MIDIIN.TOS to repeat the check. Expect `FE` while idle on keyboards
+that send Active Sensing, and Note On/release messages when playing keys.
+Extended traffic, simultaneous MIDI OUT/USB activity and warm-reset
+validation remain follow-ups.
+Do not treat launching a sequencer as proof of MIDI compatibility: programs
+accessing Atari ACIA/MFP hardware directly may need additional support.
 
 ## Building and loading EmuTOS
 
@@ -853,6 +918,6 @@ an intermediate 38,400-baud setting and allows 100 ms to settle before sending.
 
 No EmuTOS source change is required when the monitor's baud changes: the driver
 inherits it. This PR adds the FIFO initialization/interrupt/transmit support.
-MIDI remains at 31,250 baud with its existing driver; MIDI FIFO support and
-MIDI IN remain follow-ups. See [RT68ICE serial documentation](https://github.com/fabbrimichele/rt68ice/blob/monitor-uart-fifo/doc/serial.md)
+MIDI remains at 31,250 baud; its FIFO output and level-2 receive driver are
+documented above. See [RT68ICE serial documentation](https://github.com/fabbrimichele/rt68ice/blob/main/doc/serial.md)
 for the companion firmware/hardware changes and their validation limits.

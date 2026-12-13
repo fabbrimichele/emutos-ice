@@ -51,4 +51,16 @@ _rt68ice_rs232_int:
         movem.l (sp)+,d0-d1/a0-a1
         rte
 
+/******************************************************************************/
+/* Interrupt 2: MIDI                                                         */
+/******************************************************************************/
+        .globl  _rt68ice_midi_int
+_rt68ice_midi_int:
+        // Match the ACIA handler's callback scratch-register convention.
+        movem.l d0-d3/a0-a3,-(sp)
+        move.l  _kbdvecs+28,a0     // Kbdvbase()->midisys (eighth pointer)
+        jsr     (a0)
+        movem.l (sp)+,d0-d3/a0-a3
+        rte
+
 //#endif /* MACHINE_RT68ICE */

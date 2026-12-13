@@ -29,8 +29,12 @@ BOOL rt68ice_rs232_can_write(void);
 void rt68ice_rs232_write_byte(UBYTE);
 void kprintf_outc_rt68ice_rs232(int);
 
-// MIDI output (polling, independent of the console UART)
+// MIDI (level-2 receive interrupt, polling output, independent console UART)
 void rt68ice_midi_init(void);
+void rt68ice_midi_int(void);
+void rt68ice_midi_int_c(void);
+void rt68ice_midi_rx_byte(UBYTE b);
+void rt68ice_midi_rx_error(UBYTE b);
 BOOL rt68ice_midi_can_write(void);
 void rt68ice_midi_write_byte(UBYTE b);
 
